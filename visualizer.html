@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clox 字节码执行可视化</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --line: #e4e7ec;
+    --line-soft: #f1f2f4;
+    --text: #16191d;
+    --muted: #6b7280;
+    --accent: #2563eb;
+    --accent-soft: #eaf1ff;
+    --ok: #0f766e;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.55 -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    background: #eef0f3;
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+  .app {
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 26px 22px 34px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 100vh;
+  }
+  .top {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  h1 { margin: 0; font-size: 19px; letter-spacing: .01em; }
+  .sub { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .meta { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(300px, .8fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px 16px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  }
+  .panel + .panel { margin-top: 16px; }
+  .side .panel + .panel { margin-top: 14px; }
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; color: #374151; }
+  .hint { font-size: 12px; color: var(--muted); font-weight: 400; }
+
+  .table { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .thead, .row {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr) 74px;
+    align-items: baseline;
+    gap: 10px;
+    padding: 6px 12px;
+  }
+  .thead {
+    font-size: 11.5px;
+    color: var(--muted);
+    background: #fafbfc;
+    border-bottom: 1px solid var(--line);
+    letter-spacing: .05em;
+  }
+  .thead span:last-child, .row .line { text-align: right; }
+  .row {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    border-left: 3px solid transparent;
+    padding-left: 9px;
+    transition: background .12s ease;
+  }
+  .row + .row { border-top: 1px solid var(--line-soft); }
+  .row.is-done { color: #818996; }
+  .row.is-current { background: var(--accent-soft); border-left-color: var(--accent); font-weight: 600; }
+  .row .addr { color: var(--muted); font-weight: 400; }
+  .row.is-current .addr { color: var(--accent); }
+  .row .ins { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .row .line { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+  .row.is-current .line { color: var(--accent); }
+  .row.is-current .addr::before { content: "▶"; margin-right: 4px; font-size: 10px; }
+
+  .legend {
+    display: flex; align-items: center; gap: 6px;
+    margin-top: 10px; font-size: 11.5px; color: var(--muted);
+  }
+  .swatch {
+    width: 10px; height: 10px; border-radius: 3px;
+    border: 1px solid var(--line); display: inline-block;
+  }
+  .swatch-current { background: var(--accent-soft); border-color: var(--accent); }
+  .swatch-done { background: #f3f4f6; }
+  .legend .legend-gap { margin-left: 10px; }
+  .bytes { margin-top: 10px; }
+  .bytes-head { font-size: 11.5px; color: var(--muted); letter-spacing: .05em; margin-bottom: 6px; }
+  .byte-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .byte {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    background: #fbfcfd;
+  }
+  .byte.is-current { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .byte.is-done { opacity: .55; }
+
+  .stack { display: flex; flex-direction: column; gap: 6px; min-height: 92px; }
+  .slot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: var(--mono);
+    padding: 8px 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fbfcfd;
+  }
+  .slot .tag { font-size: 11px; color: var(--muted); font-family: -apple-system, system-ui, sans-serif; }
+  .slot.is-top { border-color: var(--accent); background: var(--accent-soft); }
+  .slot.is-top .tag { color: var(--accent); }
+  .empty { color: var(--muted); font-size: 13px; padding: 10px 2px; }
+
+  .constants { display: flex; flex-direction: column; gap: 4px; }
+  .const {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--mono); font-size: 13px; padding: 6px 10px; border-radius: 8px;
+  }
+  .const .idx { color: var(--muted); }
+  .const.is-active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  .const.is-active .idx { color: var(--accent); }
+
+  .output {
+    font-family: var(--mono);
+    font-size: 15px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fbfcfd;
+    border: 1px solid var(--line);
+    min-height: 42px;
+  }
+  .output.is-filled { border-color: #bfe3d9; background: #f2fbf8; color: var(--ok); font-weight: 600; }
+
+  .bar {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  }
+  .note { font-size: 13.5px; color: #374151; flex: 1 1 380px; min-width: 0; }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button {
+    font: inherit;
+    font-size: 13px;
+    padding: 7px 13px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--text);
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: #c9cfd8; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: #1d4fd8; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); user-select: none; }
+  .stepno { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 66px; text-align: right; }
+  .foot { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  kbd {
+    font-family: var(--mono); font-size: 11px; padding: 1px 5px;
+    border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: #fff;
+  }
+
+  .notice {
+    background: var(--card);
+    border: 1px dashed #c9cfd8;
+    border-radius: 12px;
+    padding: 22px 24px;
+  }
+  .notice h2 { font-size: 15px; margin-bottom: 8px; }
+  .notice p { margin: 6px 0; color: #374151; font-size: 13.5px; }
+  .notice .hint { font-size: 12.5px; }
+
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr; }
+    .side { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .side .panel + .panel { margin-top: 0; }
+    .side .panel:last-child { grid-column: 1 / -1; }
+  }
+  @media (max-width: 620px) {
+    .app { padding: 18px 14px 26px; }
+    .side { grid-template-columns: 1fr; }
+    .side .panel:last-child { grid-column: auto; }
+    .thead, .row { grid-template-columns: 50px minmax(0, 1fr) 56px; gap: 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div>
+      <h1>clox 字节码执行可视化</h1>
+      <p class="sub">数据来自 <code>./clox</code> 导出的 <code>trace.js</code>：改完 C 代码重新运行，再点“重新读取”即可同步</p>
+    </div>
+    <div class="meta">
+      <span id="traceMeta">—</span>
+      <button id="reload" type="button">重新读取</button>
+    </div>
+  </header>
+
+  <section class="notice" id="notice" hidden>
+    <h2>还没拿到执行轨迹</h2>
+    <p>这个页面读的是 <code>trace.js</code>，它由 <code>./clox</code> 在运行时写出。先编译并运行一次：</p>
+    <p class="hint"><code>/usr/bin/cc -std=c11 -Wall *.c -o clox &amp;&amp; ./clox</code></p>
+    <p class="hint">然后点右上角的“重新读取”。如果 <code>trace.js</code> 存在但仍显示这条提示，说明文件内容不是有效的轨迹。</p>
+  </section>
+
+  <main class="grid" id="main" hidden>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>反汇编</h2>
+        <span class="hint" id="chunkMeta">—</span>
+      </div>
+      <div class="table">
+        <div class="thead"><span>地址</span><span>指令</span><span>行号</span></div>
+        <div id="code"></div>
+      </div>
+      <div class="legend">
+        <span class="swatch swatch-current"></span>下一条指令
+        <span class="swatch swatch-done legend-gap"></span>已执行
+      </div>
+      <div class="bytes">
+        <div class="bytes-head">原始字节</div>
+        <div class="byte-row" id="bytes"></div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <div class="panel-head"><h2>操作数栈</h2><span class="hint" id="stackCount"></span></div>
+        <div class="stack" id="stack"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>常量池</h2><span class="hint">addConstant 写入</span></div>
+        <div class="constants" id="constants"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>输出</h2><span class="hint">OP_RETURN 打印</span></div>
+        <div class="output" id="output">—</div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="bar" id="bar" hidden>
+    <div class="note" id="note">—</div>
+    <div class="controls">
+      <span class="stepno" id="stepno"></span>
+      <button id="prev" type="button">上一步</button>
+      <button id="next" type="button" class="primary">下一步</button>
+      <button id="reset" type="button">重置</button>
+      <label class="toggle"><input type="checkbox" id="auto"> 自动播放</label>
+    </div>
+  </footer>
+
+  <div class="foot">
+    <span>轨迹由 C 侧写出：每条指令执行后记录 ip、操作数栈和事件。</span>
+    <span>← → 步进 · <kbd>Space</kbd> 下一步 · 点指令行可直接跳转</span>
+  </div>
+</div>
+
+<script src="trace.js" onerror="window.__cloxTraceMissing = true"></script>
+<script>
+(function () {
+  'use strict';
+
+  var trace = window.CLOX_TRACE;
+
+  var ui = {
+    notice: document.getElementById('notice'),
+    main: document.getElementById('main'),
+    bar: document.getElementById('bar'),
+    code: document.getElementById('code'),
+    bytes: document.getElementById('bytes'),
+    stack: document.getElementById('stack'),
+    stackCount: document.getElementById('stackCount'),
+    constants: document.getElementById('constants'),
+    output: document.getElementById('output'),
+    note: document.getElementById('note'),
+    stepno: document.getElementById('stepno'),
+    chunkMeta: document.getElementById('chunkMeta'),
+    traceMeta: document.getElementById('traceMeta'),
+    prev: document.getElementById('prev'),
+    next: document.getElementById('next'),
+    reset: document.getElementById('reset'),
+    auto: document.getElementById('auto'),
+    reload: document.getElementById('reload')
+  };
+
+  var view = { instructions: [], states: [], index: 0, timer: null };
+
+  function pad4(n) {
+    var s = String(n);
+    while (s.length < 4) s = '0' + s;
+    return s;
+  }
+
+  function fmt(v) {
+    if (Object.is(v, -0)) return '0';
+    return String(v);
+  }
+
+  function showNotice() {
+    ui.notice.hidden = false;
+    ui.main.hidden = true;
+    ui.bar.hidden = true;
+    ui.traceMeta.textContent = '未找到 trace.js';
+  }
+
+  function buildInstructions() {
+    var byCode = {};
+    trace.ops.forEach(function (o) { byCode[o.code] = o; });
+
+    var list = [];
+    var offset = 0;
+    while (offset < trace.bytes.length) {
+      var info = byCode[trace.bytes[offset]];
+      var name = info ? info.name : 'OP_UNKNOWN';
+      var size = info && info.size > 0 ? info.size : 1;
+
+      list.push({
+        offset: offset,
+        name: name,
+        size: size,
+        arg: size > 1 ? trace.bytes[offset + 1] : null,
+        line: trace.lines[offset]
+      });
+      offset += size;
+    }
+    return list;
+  }
+
+  function buildStates() {
+    return trace.steps.map(function (s) {
+      return {
+        at: s.at,
+        ip: s.ip,
+        stack: s.stack,
+        event: s.event,
+        value: s.value,
+        constant: typeof s.constant === 'number' ? s.constant : -1
+      };
+    });
+  }
+
+  function insText(ins) {
+    var text = ins.name;
+    if (ins.arg !== null) {
+      text += '  ' + ins.arg;
+      if (ins.name === 'OP_CONSTANT' && typeof trace.constants[ins.arg] !== 'undefined') {
+        text += " '" + fmt(trace.constants[ins.arg]) + "'";
+      }
+    }
+    return text;
+  }
+
+  function instructionAt(offset) {
+    for (var i = 0; i < view.instructions.length; i++) {
+      if (view.instructions[i].offset === offset) return view.instructions[i];
+    }
+    return null;
+  }
+
+  var ARITH = {
+    OP_ADD: '+',
+    OP_SUBTRACT: '-',
+    OP_MULTIPLY: '*',
+    OP_DIVIDE: '/'
+  };
+
+  function noteFor(index) {
+    var s = view.states[index];
+    if (s.event === 'start') {
+      return '虚拟机就绪：ip 指向 0000，操作数栈为空。';
+    }
+
+    var ins = instructionAt(s.at);
+    var size = ins ? ins.size : 0;
+
+    if (s.event === 'OP_CONSTANT') {
+      return 'OP_CONSTANT：把常量池 #' + s.constant + ' 的 ' + fmt(s.value) +
+             ' 压入栈顶；ip 前进 ' + size + ' 字节（操作码 + 1 字节操作数）。';
+    }
+    if (ARITH[s.event]) {
+      var prev = index > 0 ? view.states[index - 1].stack : [];
+      if (prev.length >= 2) {
+        var b = prev[prev.length - 1];
+        var a = prev[prev.length - 2];
+        return s.event + '：弹出栈顶 ' + fmt(b) + ' 和次顶 ' + fmt(a) + '，计算 ' +
+               fmt(a) + ' ' + ARITH[s.event] + ' ' + fmt(b) + ' = ' + fmt(s.value) +
+               '，把结果压回栈顶；ip 前进 ' + size + ' 字节。';
+      }
+    }
+    if (s.event === 'OP_NEGATE') {
+      return 'OP_NEGATE：弹出栈顶 ' + fmt(-s.value) + '，取负得到 ' + fmt(s.value) +
+             '，再压回栈顶；ip 前进 ' + size + ' 字节。';
+    }
+    if (s.event === 'OP_RETURN') {
+      return 'OP_RETURN：弹出栈顶 ' + fmt(s.value) + ' 并作为结果输出，执行结束。';
+    }
+    return s.event + '：执行完成，ip 前进 ' + size + ' 字节，栈深度 ' + s.stack.length + '。';
+  }
+
+  function executedSet(upto) {
+    var set = {};
+    for (var i = 1; i <= upto; i++) set[view.states[i].at] = true;
+    return set;
+  }
+
+  function renderCode() {
+    var s = view.states[view.index];
+    var last = view.states.length - 1;
+    var executed = executedSet(view.index);
+    var current = view.index === last ? null : instructionAt(s.ip);
+    var rows = [];
+
+    view.instructions.forEach(function (ins, i) {
+      var isCurrent = current !== null && ins.offset === current.offset;
+      // offset 小于 ip 的指令一定已经越过；有些指令还没有导出步骤，也算作已执行。
+      var isDone = !isCurrent && (executed[ins.offset] === true || ins.offset < s.ip);
+      var cls = 'row' + (isCurrent ? ' is-current' : '') + (isDone ? ' is-done' : '');
+      rows.push(
+        '<div class="' + cls + '" data-index="' + i + '">' +
+          '<span class="addr">' + pad4(ins.offset) + '</span>' +
+          '<span class="ins">' + insText(ins).replace(/</g, '&lt;') + '</span>' +
+          '<span class="line">' + ins.line + '</span>' +
+        '</div>'
+      );
+    });
+
+    ui.code.innerHTML = rows.join('');
+
+    var chips = [];
+    view.instructions.forEach(function (ins) {
+      var isCurrent = current !== null && ins.offset === current.offset;
+      var isDone = !isCurrent && (executed[ins.offset] === true || ins.offset < s.ip);
+      for (var bi = 0; bi < ins.size; bi++) {
+        var b = trace.bytes[ins.offset + bi];
+        var cls = 'byte' + (isCurrent ? ' is-current' : '') + (isDone ? ' is-done' : '');
+        chips.push(
+          '<span class="' + cls + '" title="字节 ' + (ins.offset + bi) + '">' +
+            (b < 16 ? '0' : '') + b.toString(16) +
+          '</span>'
+        );
+      }
+    });
+    ui.bytes.innerHTML = chips.join('');
+  }
+
+  function renderStack() {
+    var s = view.states[view.index];
+    if (s.stack.length === 0) {
+      ui.stack.innerHTML = '<div class="empty">空</div>';
+      ui.stackCount.textContent = '深度 0';
+      return;
+    }
+
+    var items = [];
+    for (var i = s.stack.length - 1; i >= 0; i--) {
+      var isTop = i === s.stack.length - 1;
+      items.push(
+        '<div class="slot' + (isTop ? ' is-top' : '') + '">' +
+          '<span>' + fmt(s.stack[i]) + '</span>' +
+          '<span class="tag">' + (isTop ? '栈顶' : '') + '</span>' +
+        '</div>'
+      );
+    }
+    ui.stack.innerHTML = items.join('');
+    ui.stackCount.textContent = '深度 ' + s.stack.length;
+  }
+
+  function renderConstants() {
+    var s = view.states[view.index];
+    if (trace.constants.length === 0) {
+      ui.constants.innerHTML = '<div class="const"><span class="idx">（空）</span><span></span></div>';
+      return;
+    }
+
+    ui.constants.innerHTML = trace.constants.map(function (value, i) {
+      var active = s.constant === i;
+      return '<div class="const' + (active ? ' is-active' : '') + '">' +
+               '<span class="idx">#' + i + '</span>' +
+               '<span>' + fmt(value) + '</span>' +
+             '</div>';
+    }).join('');
+  }
+
+  function renderOutput() {
+    var output = null;
+    for (var i = 0; i <= view.index; i++) {
+      if (view.states[i].event === 'OP_RETURN') output = fmt(view.states[i].value);
+    }
+
+    if (output === null) {
+      ui.output.textContent = '—';
+      ui.output.className = 'output';
+    } else {
+      ui.output.textContent = output;
+      ui.output.className = 'output is-filled';
+    }
+  }
+
+  function renderControls() {
+    var last = view.states.length - 1;
+    ui.prev.disabled = view.index === 0;
+    ui.next.disabled = view.index === last;
+    ui.reset.disabled = view.index === 0;
+    ui.stepno.textContent = (view.index + 1) + ' / ' + (last + 1);
+
+    if (view.index === last && view.timer) stopAuto();
+  }
+
+  // 有些指令在 C 里还没有实现，执行时既不产生步骤也不报错，这里如实标出来。
+  function skipSuffix(index) {
+    if (index === 0) return '';
+    var prev = view.states[index - 1];
+    var s = view.states[index];
+    if (s.at <= prev.ip) return '';
+
+    var names = [];
+    for (var i = 0; i < view.instructions.length; i++) {
+      var ins = view.instructions[i];
+      if (ins.offset >= prev.ip && ins.offset < s.at) {
+        names.push(pad4(ins.offset) + ' ' + ins.name);
+      }
+    }
+    if (names.length === 0) return '';
+    return '（' + names.join('、') + ' 没有执行记录：run() 里还没实现，被跳过了）';
+  }
+
+  function render() {
+    ui.note.textContent = noteFor(view.index) + skipSuffix(view.index);
+    renderCode();
+    renderStack();
+    renderConstants();
+    renderOutput();
+    renderControls();
+  }
+
+  function goto(index) {
+    var last = view.states.length - 1;
+    if (index < 0) index = 0;
+    if (index > last) index = last;
+    view.index = index;
+    render();
+  }
+
+  function stopAuto() {
+    if (view.timer) {
+      clearInterval(view.timer);
+      view.timer = null;
+    }
+    ui.auto.checked = false;
+  }
+
+  function startAuto() {
+    stopAuto();
+    ui.auto.checked = true;
+    view.timer = setInterval(function () {
+      if (view.index >= view.states.length - 1) {
+        stopAuto();
+        return;
+      }
+      goto(view.index + 1);
+    }, 900);
+  }
+
+  ui.prev.addEventListener('click', function () { stopAuto(); goto(view.index - 1); });
+  ui.next.addEventListener('click', function () { goto(view.index + 1); });
+  ui.reset.addEventListener('click', function () { stopAuto(); goto(0); });
+  ui.reload.addEventListener('click', function () { location.reload(); });
+  ui.auto.addEventListener('change', function () {
+    if (ui.auto.checked) startAuto(); else stopAuto();
+  });
+
+  ui.code.addEventListener('click', function (e) {
+    var row = e.target.closest('.row');
+    if (!row) return;
+    stopAuto();
+    var insIndex = Number(row.getAttribute('data-index'));
+    var offset = view.instructions[insIndex].offset;
+    // 从第 1 步开始找：第 0 步是执行前的初始状态，它的 at 也等于 0。
+    for (var i = 1; i < view.states.length; i++) {
+      if (view.states[i].at === offset) { goto(i); return; }
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); goto(view.index + 1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); stopAuto(); goto(view.index - 1); }
+    if (e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); goto(view.index + 1); }
+    if (e.key === 'Home') { e.preventDefault(); stopAuto(); goto(0); }
+  });
+
+  if (!trace || !Array.isArray(trace.steps) || !Array.isArray(trace.ops) ||
+      !Array.isArray(trace.bytes) || !Array.isArray(trace.lines)) {
+    showNotice();
+    return;
+  }
+
+  view.instructions = buildInstructions();
+  view.states = buildStates();
+
+  if (view.states.length === 0) {
+    showNotice();
+    return;
+  }
+
+  ui.notice.hidden = true;
+  ui.main.hidden = false;
+  ui.bar.hidden = false;
+  ui.traceMeta.textContent = '导出于 ' + (trace.generated || '未知时间');
+  ui.chunkMeta.textContent = view.instructions.length + ' 条指令 · ' +
+                             trace.bytes.length + ' 字节 · ' +
+                             trace.constants.length + ' 个常量';
+
+  render();
+})();
+</script>
+</body>
+</html>
