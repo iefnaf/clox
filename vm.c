@@ -3,7 +3,6 @@
 #include "common.h"
 #include "compiler.h"
 #include "debug.h"
-#include "trace.h"
 #include "vm.h"
 
 VM vm;
@@ -54,9 +53,6 @@ static InterpretResult run() {
                            (int)(vm.ip - vm.chunk->code));
 #endif
 
-    int at = (int)(vm.ip - vm.chunk->code);
-    int pushedConstant = -1;  // OP_CONSTANT 读到的常量下标，供轨迹使用
-
     uint8_t instruction;
     switch (instruction = READ_BYTE()) {
       case OP_ADD:      BINARY_OP(+); break;
@@ -70,22 +66,12 @@ static InterpretResult run() {
         Value value = pop();
         printValue(value);
         printf("\n");
-        traceStep(at, "OP_RETURN", -1, value);
-        traceEnd(vm.chunk);
         return INTERPRET_OK;
       }
-      case OP_CONSTANT: {
-        pushedConstant = READ_BYTE();
-        push(vm.chunk->constants.values[pushedConstant]);
+      case OP_CONSTANT:
+        push(READ_CONSTANT());
         break;
-      }
     }
-
-    // 统一在这里记一笔：新指令只要在 debug.c 的 opName 里登记过就有记录，
-    // 不必在每个 case 里单独调用 traceStep。
-    const char* name = opName(instruction);
-    Value top = vm.stackTop > vm.stack ? vm.stackTop[-1] : 0;
-    traceStep(at, name != NULL ? name : "OP_UNKNOWN", pushedConstant, top);
   }
 
 #undef READ_BYTE

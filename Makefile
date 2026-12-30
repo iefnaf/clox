@@ -10,6 +10,6 @@ run: clox
 	./clox
 
 clean:
-	rm -f clox trace.js
+	rm -f clox
 
 .PHONY: run clean

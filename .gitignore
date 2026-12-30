@@ -1,7 +1,4 @@
-# 编译产物
+# Build artifacts
 clox
 *.o
 *.dSYM/
-
-# 运行 ./clox 时生成的可视化数据
-trace.js
