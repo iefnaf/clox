@@ -1,44 +1,81 @@
 # clox
 
-跟着《Crafting Interpreters》写的 clox 学习项目，附带一个把字节码执行过程可视化的网页。
+A bytecode virtual machine for [Lox][book], written in C11 as a hands-on walk
+through *Crafting Interpreters* by Robert Nystrom — plus a dependency-free,
+single-file visualizer that replays bytecode execution step by step in the
+browser.
 
-## 目录
+[book]: https://craftinginterpreters.com/
 
-| 文件 | 作用 |
+## Status
+
+Work in progress, roughly tracking the book's clox chapters:
+
+| Component | State |
 | --- | --- |
-| main.c | 手工拼一段 chunk 并交给虚拟机执行 |
-| chunk.c / chunk.h | 字节码块、行号表、常量池 |
-| value.c / value.h | 值类型与常量数组 |
-| memory.c / memory.h | 内存分配宏 |
-| vm.c / vm.h | 虚拟机与指令分发 |
-| debug.c / debug.h | 反汇编、操作码表 |
-| trace.c / trace.h | 把执行过程导出成 trace.js |
-| visualizer.html | 单文件可视化页面，无外部依赖 |
+| Scanner | Done — full Lox token set; the REPL and file runner currently echo scanned tokens |
+| Compiler | In progress — currently a token-echo stub; bytecode emission is the next milestone |
+| Bytecode VM | Core loop in place — constants, arithmetic, negation, `return`, on a 256-slot value stack |
+| Disassembler | Done — opcode table and source-line annotations |
+| Tracer + visualizer | Done — every VM step is recorded to `trace.js` and replayable in the browser |
 
-## 编译与运行
+Once the compiler starts emitting bytecode, programs run through `./clox` will
+flow from scanner to compiler to VM, disassembly, and trace, end to end.
 
-    /usr/bin/cc -std=c11 -Wall *.c -o clox && ./clox
+## Build & run
 
-或者用 Makefile：
+Any C11 compiler works — on macOS, the stock Apple clang is enough.
 
     make run
 
-运行会打印反汇编和逐条执行轨迹，并写出 trace.js。运行环境需要 C11 编译器（macOS 自带 Apple clang 即可）。
+or build directly:
 
-## 可视化页面
+    cc -std=c11 -Wall *.c -o clox
 
-用浏览器打开 visualizer.html，它会读取同目录的 trace.js，逐步展示指令、操作数栈、常量池和输出，支持上一步/下一步、自动播放和点击指令行跳转。
+Usage:
 
-改完 C 代码后：
+    ./clox                # REPL
+    ./clox path/to/script # run a file
 
-    make run
+## Project layout
 
-然后点页面右上角的「重新读取」。trace.js 必须在项目根目录生成，否则页面会提示找不到轨迹。
+| File | Role |
+| --- | --- |
+| `main.c` | Entry point — REPL and file runner, with exit codes for compile/runtime errors |
+| `scanner.c` / `scanner.h` | Tokenizer for the full Lox token set |
+| `compiler.c` / `compiler.h` | Front end — currently echoes scanned tokens |
+| `chunk.c` / `chunk.h` | Bytecode chunks — code, line table, constant pool |
+| `value.c` / `value.h` | Value type and constant arrays |
+| `memory.c` / `memory.h` | Allocation and free macros |
+| `vm.c` / `vm.h` | Stack-based VM and instruction dispatch |
+| `debug.c` / `debug.h` | Disassembler and opcode table |
+| `trace.c` / `trace.h` | Execution tracer, exports to `trace.js` |
+| `visualizer.html` | Single-file execution visualizer — zero dependencies, runs offline |
 
-clox 和 trace.js 都是生成物，不纳入版本控制。
+## Visualizer
 
-## 进度
+Open `visualizer.html` in a browser. It loads `trace.js` from the same directory
+and replays the recorded run: instructions with operands, raw bytes, the operand
+stack, the constant pool, and program output. Step back and forth, reset,
+autoplay, or click any instruction to jump straight to that step.
 
-已实现指令：OP_CONSTANT、OP_ADD、OP_SUBTRACT、OP_MULTIPLY、OP_DIVIDE、OP_NEGATE、OP_RETURN。
+The VM writes `trace.js` to the project root. After rerunning the binary, hit
+**Reload** in the top-right corner of the page to pick up the fresh trace; if
+`trace.js` is missing, the page reports it.
 
-添加新指令需要改三处：chunk.h 的枚举、debug.c 的 opName（带操作数的再改 opSize）、vm.c 的 switch 分支。轨迹和页面会自动跟上。
+`clox` and `trace.js` are build artifacts and stay out of version control.
+
+## Opcodes
+
+Implemented: `OP_CONSTANT`, `OP_ADD`, `OP_SUBTRACT`, `OP_MULTIPLY`,
+`OP_DIVIDE`, `OP_NEGATE`, `OP_RETURN`.
+
+Adding a new opcode touches three places:
+
+1. `chunk.h` — extend the `OpCode` enum.
+2. `debug.c` — register the name in `opName()`, its operand size in `opSize()`,
+   and a formatting case in `disassembleInstruction()`.
+3. `vm.c` — add a case to the dispatch loop in `run()`.
+
+Tracing and the visualizer pick up new opcodes automatically from the exported
+opcode table — no extra wiring needed.
