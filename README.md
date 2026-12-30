@@ -4,6 +4,7 @@
 [![C](https://img.shields.io/badge/C-11-A8B9CC?logo=c&logoColor=white)](https://www.open-std.org/jtc1/sc22/wg14/)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)](https://github.com/iefnaf/clox/actions/workflows/ci.yml)
 [![Crafting Interpreters](https://img.shields.io/badge/based%20on-Crafting%20Interpreters-e0533d)](https://craftinginterpreters.com/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 A bytecode virtual machine for [Lox](https://craftinginterpreters.com/),
 written in C11 while working through
